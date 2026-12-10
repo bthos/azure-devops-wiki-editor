@@ -43,6 +43,16 @@
         "katex/katex.min.css",
         "custom-styles.css"
       ]
+    },
+    {
+      "matches": [
+        "*://dev.azure.com/*/_wiki/*",
+        "*://*.visualstudio.com/*/_wiki/*"
+      ],
+      "js": [
+        "monaco-bridge.js"
+      ],
+      "world": "MAIN"
     }
   ],
   "permissions": [

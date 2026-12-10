@@ -30,6 +30,21 @@ async function registerCustomDomainScripts(): Promise<void> {
                 // Script might already be registered, ignore error
                 console.log(`Azure DevOps Wiki Editor: Script for ${domain} already registered or error:`, err);
             }
+
+            // Separate call: a batch fails as a whole when one id already exists, and domains saved
+            // by an older version already have the content script registered.
+            try {
+                await chrome.scripting.registerContentScripts([{
+                    // Reads the Monaco model for the "Modern Wiki editor" (see src/monaco-bridge.ts).
+                    id: scriptId + '-monaco-bridge',
+                    matches: [`*://${domain}/*/_wiki/*`],
+                    js: ['monaco-bridge.js'],
+                    runAt: 'document_idle',
+                    world: 'MAIN'
+                }]);
+            } catch (err) {
+                console.log(`Azure DevOps Wiki Editor: Monaco bridge for ${domain} already registered or error:`, err);
+            }
         }
     } catch (error) {
         console.error('Azure DevOps Wiki Editor: Error registering custom domain scripts:', error);
@@ -63,6 +78,14 @@ async function injectContentScriptIfNeeded(tabId: number, frameId: number): Prom
         await chrome.scripting.insertCSS({
             target: { tabId, frameIds: [frameId] },
             files: ['content.css', 'katex/katex.min.css', 'custom-styles.css'],
+        });
+
+        // MAIN-world Monaco bridge first (idempotent: it guards itself on window), so the content
+        // script can read the "Modern Wiki editor" model as soon as it finds Monaco.
+        await chrome.scripting.executeScript({
+            target: { tabId, frameIds: [frameId] },
+            files: ['monaco-bridge.js'],
+            world: 'MAIN',
         });
 
         // Inject the JS bundle.
