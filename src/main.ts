@@ -12,6 +12,14 @@ import { getWikiInfoFromUrl } from './ado-wiki-api';
 import { setupMentionProfileCard } from './plugins/mention-profile-card';
 import { postprocessAdoMarkers, preprocessMentions } from './utils/wiki-markers';
 import { WIKI_EDITOR_DARK_CLASS, WIKI_EDITOR_ROOT_ID } from './editor/wiki-editor-dom';
+import {
+    createMonacoSource,
+    createTextareaSource,
+    findMonacoHost,
+    isMonacoBridgeReady,
+    isMonacoTextarea,
+    type WikiMarkdownSource,
+} from './editor-source';
 
 declare global {
     interface Window {
@@ -114,7 +122,7 @@ function createModeToggle(position: string = 'right'): HTMLElement {
     return container;
 }
 
-function syncEditorToTextarea(textarea: HTMLTextAreaElement): void {
+function syncEditorToSource(source: WikiMarkdownSource): void {
     if (window.wikiEditorInstance) {
         let content = getMarkdownFromEditorInstance(window.wikiEditorInstance);
 
@@ -128,13 +136,11 @@ function syncEditorToTextarea(textarea: HTMLTextAreaElement): void {
             content = mentionService.restoreMentions(content);
         }
 
-        textarea.value = content;
-        textarea.dispatchEvent(new Event('input', { bubbles: true }));
-        textarea.dispatchEvent(new Event('change', { bubbles: true }));
+        source.setValue(content);
     }
 }
 
-function enableWysiwygMode(textarea: HTMLTextAreaElement, wikiEditor: HTMLElement): void {
+function enableWysiwygMode(source: WikiMarkdownSource, wikiEditor: HTMLElement): void {
     isWysiwygMode = true;
 
     const adoToolbar = wikiEditor.querySelector('.we-toolbar-container');
@@ -152,10 +158,7 @@ function enableWysiwygMode(textarea: HTMLTextAreaElement, wikiEditor: HTMLElemen
         (previewContainer as HTMLElement).style.display = 'none';
     }
 
-    const taContainer = wikiEditor.querySelector('.we-ta-container');
-    if (taContainer) {
-        (taContainer as HTMLElement).style.display = 'none';
-    }
+    source.container.style.display = 'none';
 
     let editorDiv = document.querySelector(`#${WIKI_EDITOR_ROOT_ID}`) as HTMLElement;
     if (!editorDiv) {
@@ -175,15 +178,15 @@ function enableWysiwygMode(textarea: HTMLTextAreaElement, wikiEditor: HTMLElemen
         editorDiv.innerHTML = '';
     }
 
-    void initializeEditor(textarea, editorDiv);
+    void initializeEditor(source, editorDiv);
 
     updateToggleLabels(true);
 }
 
-function disableWysiwygMode(textarea: HTMLTextAreaElement, wikiEditor: HTMLElement): void {
+function disableWysiwygMode(source: WikiMarkdownSource, wikiEditor: HTMLElement): void {
     isWysiwygMode = false;
 
-    syncEditorToTextarea(textarea);
+    syncEditorToSource(source);
 
     const adoToolbar = wikiEditor.querySelector('.we-toolbar-container');
     if (adoToolbar) {
@@ -200,15 +203,14 @@ function disableWysiwygMode(textarea: HTMLTextAreaElement, wikiEditor: HTMLEleme
         (previewContainer as HTMLElement).style.display = '';
     }
 
-    const taContainer = wikiEditor.querySelector('.we-ta-container');
-    if (taContainer) {
-        (taContainer as HTMLElement).style.display = '';
-    }
+    source.container.style.display = '';
 
     const editorDiv = document.querySelector(`#${WIKI_EDITOR_ROOT_ID}`);
     if (editorDiv) {
         (editorDiv as HTMLElement).style.display = 'none';
     }
+
+    source.afterShow();
 
     updateToggleLabels(false);
 }
@@ -228,11 +230,11 @@ function updateToggleLabels(isWysiwyg: boolean): void {
     }
 }
 
-async function initializeEditor(textarea: HTMLTextAreaElement, editorDiv: HTMLElement): Promise<void> {
+async function initializeEditor(source: WikiMarkdownSource, editorDiv: HTMLElement): Promise<void> {
     detachCodeBlockScrollListeners?.();
     detachCodeBlockScrollListeners = null;
 
-    const form = findClosest(textarea, 'form');
+    const form = findClosest(source.container, 'form');
 
     const editorThemePreference = await getEditorThemePreference();
 
@@ -254,7 +256,7 @@ async function initializeEditor(textarea: HTMLTextAreaElement, editorDiv: HTMLEl
     }
 
     try {
-        let content = textarea.value;
+        let content = source.getValue();
         if (mentionService) {
             content = await mentionService.resolveMentions(content);
         }
@@ -278,9 +280,7 @@ async function initializeEditor(textarea: HTMLTextAreaElement, editorDiv: HTMLEl
                 if (mentionService) {
                     processedContent = mentionService.restoreMentions(processedContent);
                 }
-                textarea.value = processedContent;
-                textarea.dispatchEvent(new Event('input', { bubbles: true }));
-                textarea.dispatchEvent(new Event('change', { bubbles: true }));
+                source.setValue(processedContent);
             },
         });
         window.wikiEditorInstance = wikiRef;
@@ -295,7 +295,7 @@ async function initializeEditor(textarea: HTMLTextAreaElement, editorDiv: HTMLEl
                 form.removeEventListener('submit', prevSubmit);
             }
             const submitHandler = () => {
-                syncEditorToTextarea(textarea);
+                syncEditorToSource(source);
             };
             form.addEventListener('submit', submitHandler);
             formWikiSubmitHandlers.set(form, submitHandler);
@@ -347,6 +347,35 @@ async function initializeEditor(textarea: HTMLTextAreaElement, editorDiv: HTMLEl
     }
 }
 
+let warnedNoMonacoModel = false;
+
+/**
+ * Finds the edit surface: the classic `<textarea>`, or Monaco when the "Modern Wiki editor"
+ * preview feature is on. Monaco's hidden `inputarea` textarea also matches
+ * `.we-ta-container textarea` but holds only ~10 lines around the cursor, so it is skipped and
+ * the full document is read from the Monaco model through the MAIN-world bridge instead.
+ */
+function findMarkdownSource(): WikiMarkdownSource | null {
+    const textareas = document.querySelectorAll('.we-ta-container textarea');
+    for (let i = 0; i < textareas.length; i++) {
+        const textarea = textareas[i] as HTMLTextAreaElement;
+        if (!isMonacoTextarea(textarea) && isElementVisible(textarea)) {
+            return createTextareaSource(textarea);
+        }
+    }
+
+    const monacoHost = findMonacoHost(document, isElementVisible);
+    if (!monacoHost || !isMonacoBridgeReady()) {
+        return null;
+    }
+    const source = createMonacoSource(monacoHost);
+    if (!source && !warnedNoMonacoModel) {
+        warnedNoMonacoModel = true;
+        console.warn('Azure DevOps Wiki Editor: Monaco editor found but its model is not reachable; WYSIWYG toggle not added.');
+    }
+    return source;
+}
+
 function setupEditor(): void {
     // Drive setup off live DOM state, not a sticky latch. Our toggle lives
     // inside ADO's React tree, so it is present iff the *current* edit surface
@@ -360,30 +389,20 @@ function setupEditor(): void {
         return;
     }
 
-    const textareas = document.querySelectorAll('.we-ta-container textarea');
-    let visibleTextarea: HTMLTextAreaElement | null = null;
-
-    for (let i = 0; i < textareas.length; i++) {
-        if (isElementVisible(textareas[i] as HTMLTextAreaElement)) {
-            visibleTextarea = textareas[i] as HTMLTextAreaElement;
-            break;
-        }
-    }
-
-    if (!visibleTextarea) {
-        // View mode (or still rendering): no edit textarea yet. The always-on
+    const source = findMarkdownSource();
+    if (!source) {
+        // View mode (or still rendering): no edit surface yet. The always-on
         // MutationObserver stays connected as the durable trigger and re-enters
         // here the instant the user clicks "Edit"; armPoll() supplies a bounded
         // backstop poll for visibility flips that emit no DOM mutations.
         return;
     }
 
-    const wikiEditor = document.querySelector('.wiki-editor') as HTMLElement;
+    const wikiEditor = (source.container.closest('.wiki-editor') ??
+        document.querySelector('.wiki-editor')) as HTMLElement | null;
     if (!wikiEditor) {
         return;
     }
-
-    const textarea = visibleTextarea;
 
     // Insert the toggle synchronously so #wysiwyg-toggle-container exists right
     // away — this blocks the observer/poll from re-entering and double-mounting
@@ -396,9 +415,9 @@ function setupEditor(): void {
     if (toggleInput) {
         toggleInput.addEventListener('change', function () {
             if (this.checked) {
-                enableWysiwygMode(textarea, wikiEditor);
+                enableWysiwygMode(source, wikiEditor);
             } else {
-                disableWysiwygMode(textarea, wikiEditor);
+                disableWysiwygMode(source, wikiEditor);
             }
         });
     }

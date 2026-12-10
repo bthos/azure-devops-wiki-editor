@@ -54,6 +54,7 @@ async function main() {
         entryPoints: {
             background: path.join(rootDir, 'src', 'background.ts'),
             content: path.join(rootDir, 'src', 'content.ts'),
+            'monaco-bridge': path.join(rootDir, 'src', 'monaco-bridge.ts'),
         },
         bundle: true,
         outdir: distDir,
