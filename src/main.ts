@@ -140,18 +140,27 @@ function syncEditorToSource(source: WikiMarkdownSource): void {
     }
 }
 
+/**
+ * ADO's own formatting toolbar: `.wiki-markdown-toolbar` (classic textarea editor) or
+ * `.wiki-modern-toolbar` (Monaco "Modern Wiki editor", where it is a direct child of
+ * `.wiki-editor` and nests a same-class inner element, hidden along with its parent).
+ */
+const ADO_TOOLBAR_SELECTOR = '.we-toolbar-container, .wiki-markdown-toolbar, .wiki-modern-toolbar';
+
+function setAdoToolbarsDisplay(wikiEditor: HTMLElement, display: '' | 'none'): void {
+    const toolbars = new Set<Element>([
+        ...Array.from(wikiEditor.querySelectorAll(ADO_TOOLBAR_SELECTOR)),
+        ...Array.from(document.querySelectorAll('.wiki-markdown-toolbar')),
+    ]);
+    toolbars.forEach((el) => {
+        (el as HTMLElement).style.display = display;
+    });
+}
+
 function enableWysiwygMode(source: WikiMarkdownSource, wikiEditor: HTMLElement): void {
     isWysiwygMode = true;
 
-    const adoToolbar = wikiEditor.querySelector('.we-toolbar-container');
-    if (adoToolbar) {
-        (adoToolbar as HTMLElement).style.display = 'none';
-    }
-
-    const wikiMarkdownToolbar = document.querySelector('.wiki-markdown-toolbar');
-    if (wikiMarkdownToolbar) {
-        (wikiMarkdownToolbar as HTMLElement).style.display = 'none';
-    }
+    setAdoToolbarsDisplay(wikiEditor, 'none');
 
     const previewContainer = wikiEditor.querySelector('.we-text-preview-container');
     if (previewContainer) {
@@ -188,15 +197,7 @@ function disableWysiwygMode(source: WikiMarkdownSource, wikiEditor: HTMLElement)
 
     syncEditorToSource(source);
 
-    const adoToolbar = wikiEditor.querySelector('.we-toolbar-container');
-    if (adoToolbar) {
-        (adoToolbar as HTMLElement).style.display = '';
-    }
-
-    const wikiMarkdownToolbar = document.querySelector('.wiki-markdown-toolbar');
-    if (wikiMarkdownToolbar) {
-        (wikiMarkdownToolbar as HTMLElement).style.display = '';
-    }
+    setAdoToolbarsDisplay(wikiEditor, '');
 
     const previewContainer = wikiEditor.querySelector('.we-text-preview-container');
     if (previewContainer) {
