@@ -112,6 +112,7 @@ If the editor doesn't appear:
 - **WYSIWYG editing** for Azure DevOps Wiki pages — edit rich content without hand-writing Markdown.
 - **One-click WYSIWYG ⇄ Markdown toggle** — flip back to the native Azure DevOps Markdown editor anytime for advanced formatting. Toggle-switch position (left/right) is configurable in the extension popup.
 - **Activates on in-app (SPA) navigation** — no page reload required when arriving at a wiki page from another Azure DevOps page (since v3.1.1).
+- **Works with the "Modern Wiki editor" preview feature (Monaco):** the extension reads and writes the Monaco text model through a small script in the page's main world, so the whole page opens in WYSIWYG and edits enable Save.
 - **Standard Markdown:** headers (H1–H6), ordered/unordered lists, task lists (checkboxes), blockquotes, and code blocks.
 - **Tables** — insert via a visual **grid picker**, then add/remove rows & columns or delete the table from the toolbar dropdown.
 - **Text & highlight colors** — native color pickers; serialized as inline `<span style="color:…;background-color:…">` wiki HTML (`wikiStyle` mark).
