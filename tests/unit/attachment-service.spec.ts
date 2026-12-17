@@ -145,6 +145,22 @@ describe('AdoAttachmentService markdown path helpers', () => {
         expect(out).toContain('_apis/git/repositories/');
     });
 
+    it('rewriteMarkdownToDisplayUrls handles parentheses in attachment file names', () => {
+        const svc = ready();
+        const rel =
+            '/.attachments/AI%20Advisor%20(former%20Synthetic%20Audience)%20-%20AIA%20-%20Network%20View%20v0.1%20(4)-2e21036c-d7da-4acc-8100-e34c54f0efdd.png';
+        const md = `Before\n\n![Network View v0.1 (4).png](${rel})\n\nAfter`;
+
+        const out = svc.rewriteMarkdownToDisplayUrls(md);
+
+        const imageLine = out.split('\n').find((l) => l.startsWith('!['))!;
+        expect(imageLine).toMatch(/^!\[[^\]]*\]\(https:\/\/dev\.azure\.com\/[^()\s]+\)$/);
+        const url = imageLine.slice(imageLine.indexOf('](') + 2, -1);
+        expect(new URL(url).searchParams.get('path')).toBe(decodeURIComponent(rel));
+
+        expect(svc.markdownRestoreRelativeAttachmentPaths(out)).toBe(md);
+    });
+
     it('markdownRestoreRelativeAttachmentPaths restores path from Git Items URL', () => {
         const svc = ready();
         const gitUrl =

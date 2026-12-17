@@ -57,6 +57,15 @@ describe('wiki work item markdown', () => {
         expect(collectWorkItemIds(doc2)).toEqual(['12345']);
     });
 
+    it('parses a work-item ref inside link text without throwing', () => {
+        const input = '| Field | Value |\n| --- | --- |\n| Epic | [#20839](https://example.com/e) |\n\n### [#20854] Heading\n\nSee [#20854](https://example.com/x).\n\nFinal paragraph.\n';
+        const doc = parser.parse(input, {});
+        expect(doc.textContent).toContain('Final paragraph.');
+        const out = wikiMarkdownSerializer.serialize(doc);
+        expect(out).toContain('(https://example.com/x)');
+        expect(out).toContain('Final paragraph.');
+    });
+
     it('does not treat inline code as work item', () => {
         const doc = parser.parse('Use `#999` literal.\n', {});
         expect(collectWorkItemIds(doc)).toEqual([]);

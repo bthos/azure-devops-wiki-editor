@@ -23,6 +23,13 @@ const ALLOWED_ATTACHMENT_TYPES = [
 
 const MAX_FILE_SIZE = 18874368; // 18 MB
 
+/**
+ * `/.attachments/...` markdown link destination. File names may contain balanced parentheses
+ * (`Network View v0.1 (4).png`), so one level of `(...)` is part of the path; the first unbalanced `)`
+ * closes the link.
+ */
+const ATTACHMENT_DEST_SOURCE = String.raw`\/\.attachments\/(?:[^()\n]|\([^()\n]*\))+`;
+
 export class AdoAttachmentService {
     /** Backing Git repo id for the wiki (from Wikis GET). */
     repositoryId: string | null = null;
@@ -111,7 +118,7 @@ export class AdoAttachmentService {
             }
         );
         out = out.replace(
-            /(!?\[[^\]]*]\()(\s*)(\/\.attachments\/[^)]+)(\))/g,
+            new RegExp(String.raw`(!?\[[^\]]*]\()(\s*)(${ATTACHMENT_DEST_SOURCE})(\))`, 'g'),
             (_full, before: string, space: string, path: string, after: string) => {
                 const cleaned = path.replace(/\\+$/g, '');
                 return before + space + cleaned + after;
@@ -138,7 +145,7 @@ export class AdoAttachmentService {
             }
         );
         return markdown.replace(
-            /(!?\[[^\]]*]\()(\s*)(\/\.attachments\/[^)]+)(\))/g,
+            new RegExp(String.raw`(!?\[[^\]]*]\()(\s*)(${ATTACHMENT_DEST_SOURCE})(\))`, 'g'),
             (_full, before: string, space: string, path: string, after: string) => {
                 const display = this.toDisplaySrc(path);
                 return `${before}${space}${display}${after}`;

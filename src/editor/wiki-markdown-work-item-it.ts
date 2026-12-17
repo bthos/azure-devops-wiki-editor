@@ -13,11 +13,13 @@ export function wikiWorkItemInlineRule(state: WikiStateInline, silent: boolean):
     const pos = state.pos;
     const m = matchWikiWorkItemRef(state.src, pos, state.posMax);
     if (!m) return false;
-    if (silent) return true;
-
-    const token = state.push('work_item_inline', '', 0);
-    token.content = m.raw;
-    token.meta = { id: m.id };
+    if (!silent) {
+        const token = state.push('work_item_inline', '', 0);
+        token.content = m.raw;
+        token.meta = { id: m.id };
+    }
+    // markdown-it's skipToken (link labels, emphasis scan) runs rules with silent=true and
+    // throws "inline rule didn't increment state.pos" if a matching rule leaves pos unchanged.
     state.pos += m.raw.length;
     return true;
 }
