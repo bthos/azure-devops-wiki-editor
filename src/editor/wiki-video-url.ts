@@ -1,6 +1,6 @@
 /**
  * Azure DevOps wiki **video** blocks expect iframe embeds (YouTube, Microsoft Stream, SharePoint), not raw media files.
- * @see `.artefacts/features/2026-04-21-wiki-video-embed/spec.md`
+ * @see `.tlk/archive/features/2026-04-21-wiki-video-embed/spec.md`
  */
 
 export const WIKI_VIDEO_URL_MAX_LENGTH = 2048;

@@ -2,7 +2,7 @@
  * Azure DevOps work item refs in prose: `#12345` (minimum two digits).
  * Avoid false positives: URL fragments (`.../path#123`), identifiers (`x#123`), markdown headings (`# Title`).
  *
- * @see `.artefacts/features/2026-04-21-wiki-work-item-widget/spec.md`
+ * @see `.tlk/archive/features/2026-04-21-wiki-work-item-widget/spec.md`
  */
 
 /** Matches JS `\w` for ASCII (used instead of unicode-aware `\w` for predictable wiki behavior). */
