@@ -1,7 +1,7 @@
 import fs, { createWriteStream } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import archiver from 'archiver';
+import { ZipArchive } from 'archiver';
 import * as esbuild from 'esbuild';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -33,7 +33,7 @@ async function zipDistFixed() {
 
     await new Promise((resolve, reject) => {
         const output = createWriteStream(zipPath);
-        const archive = archiver('zip', { zlib: { level: 9 } });
+        const archive = new ZipArchive({ zlib: { level: 9 } });
         output.on('error', reject);
         output.on('close', () => {
             const bytes = archive.pointer();
