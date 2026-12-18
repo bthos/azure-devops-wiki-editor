@@ -171,6 +171,23 @@ function patchHtmlInlineForWiki(parser: MarkdownParser): void {
     };
 }
 
+/**
+ * A source line break inside a paragraph (CommonMark "soft break") is kept as `\n` in the text, so a hard-wrapped
+ * paragraph serializes back line for line instead of collapsing onto one line (which turns a one-character edit
+ * into a diff of the whole paragraph). Headings and table cells are single-line in the serializer: a `\n` there
+ * would end the construct, so a multi-line setext heading or table cell gets a space instead.
+ */
+const SINGLE_LINE_BLOCKS: ReadonlySet<string> = new Set(['heading', 'table_cell', 'table_header']);
+
+function patchSoftBreak(parser: MarkdownParser): void {
+    const handlers = (parser as unknown as { tokenHandlers: Record<string, TokenHandler> }).tokenHandlers;
+    handlers['softbreak'] = (state) => {
+        const stack: { type: { name: string } }[] = state.stack;
+        const singleLine = stack.some((el) => SINGLE_LINE_BLOCKS.has(el.type.name));
+        state.addText(singleLine ? ' ' : '\n');
+    };
+}
+
 function patchInlineForTableCells(parser: MarkdownParser): void {
     const handlers = (parser as unknown as { tokenHandlers: Record<string, TokenHandler> }).tokenHandlers;
     const origInline = handlers['inline'];
@@ -205,5 +222,6 @@ export function createWikiMarkdownParser(opts?: { context?: WikiEditorContext })
     const parser = new MarkdownParser(wikiSchema, createWikiMarkdownIt(opts), wikiTokens);
     patchInlineForTableCells(parser);
     patchHtmlInlineForWiki(parser);
+    patchSoftBreak(parser);
     return parser;
 }

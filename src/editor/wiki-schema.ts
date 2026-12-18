@@ -523,11 +523,24 @@ const wikiMarks = markdownSchema.spec.marks.append({
 });
 
 /**
+ * Paragraphs keep source line breaks (`\n` in the text, see the parser's `softbreak` handler). `whitespace: 'pre'`
+ * makes ProseMirror read them back when it re-parses the DOM after typing; the default would turn every `\n` of the
+ * edited paragraph into a space. Pasted HTML is still collapsed (`preserveWhitespace: false`), so line breaks
+ * from a page's HTML source do not become hard wraps.
+ */
+const wikiParagraph: NodeSpec = {
+    ...(markdownSchema.spec.nodes.get('paragraph') as NodeSpec),
+    whitespace: 'pre',
+    parseDOM: [{ tag: 'p', preserveWhitespace: false }],
+};
+
+/**
  * CommonMark schema from prosemirror-markdown plus GFM-style tables (prosemirror-tables), strikethrough, and ADO TOC/TOSP/HTML block atoms.
  * Pipe tables: markdown-it-multimd-table + {@link createWikiMarkdownParser} token specs.
  */
 export const wikiSchema = new Schema({
     nodes: markdownSchema.spec.nodes
+        .update('paragraph', wikiParagraph)
         .update('heading', wikiHeading)
         .update('list_item', wikiListItem)
         .append(wikiTableNodes)

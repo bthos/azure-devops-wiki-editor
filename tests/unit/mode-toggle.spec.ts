@@ -28,7 +28,17 @@ describe('createModeToggle', () => {
         expect(input.getAttribute('role')).toBe('switch');
         const labelledBy = input.getAttribute('aria-labelledby')!;
         expect(el.querySelector(`#${labelledBy}`)!.textContent!.trim()).toBe('WYSIWYG');
-        expect(el.querySelector('label[for="wysiwyg-toggle-input"]')).not.toBeNull();
+    });
+
+    it('only the switch is interactive: the mode names are inert text, not labels for the input', () => {
+        const el = createModeToggle('right', 'wiki');
+        expect(el.querySelector('label.toggle-label')).toBeNull();
+        expect(el.querySelector('label[for="wysiwyg-toggle-input"]')).toBeNull();
+        expect(el.querySelector('label.toggle-switch input#wysiwyg-toggle-input')).not.toBeNull();
+        const input = el.querySelector('#wysiwyg-toggle-input') as HTMLInputElement;
+        el.querySelector<HTMLElement>('.toggle-label.wysiwyg-label')!.click();
+        el.querySelector<HTMLElement>('.toggle-label.markdown-label')!.click();
+        expect(input.checked).toBe(false);
     });
 
     it('starts unchecked and enabled', () => {

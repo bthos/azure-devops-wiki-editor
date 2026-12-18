@@ -35,8 +35,8 @@ function emptyNotice(slot: HTMLElement): void {
 }
 
 /**
- * Builds the switch. The WYSIWYG label is a real `<label for>` and names the `role="switch"` input;
- * the Markdown label stays inert (flipping the checkbox from it would turn WYSIWYG *on*).
+ * Builds the switch. Only the switch itself is interactive: both mode names are inert `<span>`s that show which
+ * mode is active (the WYSIWYG one also names the `role="switch"` input via `aria-labelledby`).
  */
 export function createModeToggle(position: string, context: PageContext): HTMLElement {
     const container = document.createElement('div');
@@ -52,7 +52,7 @@ export function createModeToggle(position: string, context: PageContext): HTMLEl
                 <input type="checkbox" id="${INPUT_ID}" role="switch" aria-labelledby="${WYSIWYG_LABEL_ID}">
                 <span class="toggle-slider"></span>
             </label>
-            <label class="toggle-label wysiwyg-label" id="${WYSIWYG_LABEL_ID}" for="${INPUT_ID}">WYSIWYG</label>
+            <span class="toggle-label wysiwyg-label" id="${WYSIWYG_LABEL_ID}">WYSIWYG</span>
         </div>
         <div id="${NOTICE_ID}" role="status"></div>
     `;

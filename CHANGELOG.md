@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.1.7] - 2026-12-18
+
+### Added
+
+- **Edit Markdown in Repos → Files:** the Markdown ⇄ WYSIWYG switch now also appears when editing a `.md` / `.markdown` file in Azure DevOps **Repos → Files** (`_git/` pages), not only in wikis. The extension never commits: it writes back to Azure DevOps' own editor model, so ADO's **Commit**, **Cancel** / **Revert**, **Preview** and **Highlight changes** keep working, and merely switching modes never marks the file as changed (`src/repo-file-surface.ts`, `src/utils/page-context.ts`, `src/utils/debounced-writer.ts`, `src/monaco-bridge.ts`).
+- **Files-aware editor context:** wiki-only syntax (`[[_TOSP_]]`, `::: video`, `$$` math, `@<GUID>` mentions) stays literal text in Files; the wiki-only toolbar buttons (image, mention, `[[_TOSP_]]`, video, display math) are removed there; pasting or dropping an image is blocked with a notice (`wiki-toolbar-context.ts`, `wiki-markdown-repo-file-literal-it.ts`, `wiki-repo-file-image.ts`).
+- **`_git` page support:** match patterns for `dev.azure.com`, `*.visualstudio.com` and custom domains now include `_git/`; older custom-domain registrations are updated on startup (`manifest.json`, `background.ts`, popup).
+
+### Fixed
+
+- **Hard-wrapped paragraphs are no longer rewritten:** line breaks inside a paragraph are kept, so editing one word in a file wrapped at a fixed width changes only that line instead of the whole paragraph. A wrapped line that starts with `-`, `*`, `>` or `1.` is no longer given a backslash (`wiki-markdown-parser.ts`, `wiki-markdown-serializer.ts`). This applies to wikis as well as Files. Headings and table cells stay single-line.
+- **Only the switch toggles the mode:** the "Markdown" and "WYSIWYG" labels are plain text and no longer clickable or hover-highlighted; the switch itself is the only control (`mode-toggle.ts`, `custom-styles.css`).
+
+### Notes
+
+- After a real edit in Files, the Markdown is re-serialised, so the file can differ from how it was written: the final newline is removed, footnote definitions, reference links and multi-line `> [!NOTE]` alerts are rewritten, table column alignment is dropped and separator rows become `| --- |`, a blank line is added after a heading that is directly followed by text, and alternative syntax is normalised (setext headings, `*` bullets, `__bold__`, `1)` lists, `~~~` fences). See the README's "Normalisation notes".
+
 ## [3.1.5] - 2026-12-17
 
 ### Added
@@ -70,7 +87,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **README**: long technical attachment notes replaced with a short **Developer documentation** link to `docs/wiki-attachments.md`.  
 - **README**: `test` script description updated (Vitest).
 
-[Unreleased]: https://github.com/bthos/azure-devops-wiki-editor/compare/v3.1.5...HEAD
+[Unreleased]: https://github.com/bthos/azure-devops-wiki-editor/compare/v3.1.7...HEAD
+[3.1.7]: https://github.com/bthos/azure-devops-wiki-editor/compare/v3.1.5...v3.1.7
 [3.1.5]: https://github.com/bthos/azure-devops-wiki-editor/compare/v3.1.0...v3.1.5
 [3.1.0]: https://github.com/bthos/azure-devops-wiki-editor/compare/v3.0.1...v3.1.0
 [3.0.1]: https://github.com/bthos/azure-devops-wiki-editor/releases/tag/v3.0.1

@@ -128,10 +128,10 @@ What to expect:
 
 Merely switching the toggle, without editing, never changes the file. After a **real edit** in WYSIWYG, the Markdown is re-serialised, which can differ from how the file was originally written:
 
-- Hard-wrapped paragraphs become single lines — in files wrapped at a fixed width, a one-character edit can produce a much larger diff.
 - The final newline at the end of the file is removed.
 - Footnote definitions (`[^1]: note`), reference-style links (`[text][ref]` with `[ref]: url` definitions, which are inlined) and multi-line `> [!NOTE]` alerts are rewritten.
-- Table column alignment (`:--`, `--:`, `:-:`) is dropped, which changes how aligned columns render.
+- Table column alignment (`:--`, `--:`, `:-:`) is dropped, which changes how aligned columns render, and separator rows are rewritten as `| --- |`.
+- A blank line is added after a heading that is directly followed by text, and a line break inside an inline code span becomes a space.
 - Alternative syntax is rewritten to the common form: setext headings (`===` / `---` underlines) become `#` headings, `*` bullets become `-`, `__bold__` becomes `**bold**`, `1)` lists become `1.`, `~~~` fences become ```` ``` ````, and `***` rules become `---`.
 - Literal `[`, `]`, `_`, `*` and `~` characters get backslash escapes, and backslashes inside `$$…$$` TeX are doubled (it renders the same).
 

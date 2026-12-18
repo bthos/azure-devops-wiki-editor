@@ -14,7 +14,7 @@ type WikiMarkdownSerializerState = MarkdownSerializerState & {
 
 type NodeSerializer = (state: MarkdownSerializerState, node: Node, parent: Node, index: number) => void;
 
-type SerializerState = MarkdownSerializerState & { inAutolink?: boolean };
+type SerializerState = MarkdownSerializerState & { inAutolink?: boolean; atBlockStart: boolean };
 
 /**
  * `markdown-it-task-lists` todoify() does `text.content.slice(3)` on `[ ] Foo`, leaving `" Foo"`
@@ -119,6 +119,22 @@ function wikiSerializeOrderedList(state: MarkdownSerializerState, node: Node) {
 }
 
 const extraNodes: Record<string, NodeSerializer> = {
+    /**
+     * Soft line breaks live in the text as `\n` (see `patchSoftBreak` in the parser). The default serializer would
+     * run its start-of-line escaping (`-`, `*`, `>`, `1.`) on every such line, rewriting a wrapped line that
+     * merely begins with `--flag` to `\--flag`; only the first line of a block can be at a block start.
+     */
+    text(state, node) {
+        const s = state as SerializerState;
+        const escape = !s.inAutolink;
+        (node.text ?? '').split('\n').forEach((line, i) => {
+            if (i > 0) {
+                s.text('\n', false);
+                s.atBlockStart = false;
+            }
+            s.text(line, escape);
+        });
+    },
     /**
      * Default prosemirror-markdown emits `\\\n`, which splits a GFM/ADO pipe table row.
      * ADO wiki documents in-cell breaks as HTML `<br/>`; use the same for hard breaks everywhere

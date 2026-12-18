@@ -147,16 +147,12 @@ body[data-theme="ms.vss-web.vsts-theme-hc-light"] {
     font-weight: 400;
     color: var(--toggle-label-color);
     transition: color 0.1s ease;
-    cursor: pointer;
+    cursor: default;
 }
 
 .toggle-label.active {
     color: var(--toggle-label-active-color);
     font-weight: 600;
-}
-
-.toggle-label:hover {
-    color: var(--toggle-label-active-color);
 }
 
 /* HC Light active underline */
