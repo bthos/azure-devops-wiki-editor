@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Blank editor on work-item links and attachment names with parentheses:** a link such as `[#123](url)` no longer throws while parsing (which left the WYSIWYG document blank), and images whose attachment name contains parentheses, e.g. `Network View v0.1 (4).png`, now resolve instead of rendering broken (`wiki-markdown-work-item-it.ts`, `attachment-service.ts`). Refs [#28](https://github.com/bthos/azure-devops-wiki-editor/issues/28).
 - **Hard-wrapped paragraphs are no longer rewritten:** line breaks inside a paragraph are kept, so editing one word in a file wrapped at a fixed width changes only that line instead of the whole paragraph. A wrapped line that starts with `-`, `*`, `>` or `1.` is no longer given a backslash (`wiki-markdown-parser.ts`, `wiki-markdown-serializer.ts`). This applies to wikis as well as Files. Headings and table cells stay single-line.
 - **Only the switch toggles the mode:** the "Markdown" and "WYSIWYG" labels are plain text and no longer clickable or hover-highlighted; the switch itself is the only control (`mode-toggle.ts`, `custom-styles.css`).
 
