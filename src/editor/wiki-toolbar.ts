@@ -70,6 +70,8 @@ import { selectionInsideCodeBlock } from './wiki-code-block-context';
 
 import { wikiPmToolbarAttachmentButtonHtml, wikiPmToolbarInnerHtml } from './wiki-pm-toolbar-html';
 
+import { pruneToolbarForContext, type WikiEditorContext } from './wiki-toolbar-context';
+
 
 
 import '../toolbar/toolbar.css';
@@ -83,6 +85,10 @@ export type WikiToolbarMountOptions = {
     /** When set, @mention opens team member picker (Core REST); otherwise a plain prompt. */
 
     mentionService?: AdoMentionService | null;
+
+    /** `repo-file` removes wiki-only controls (see {@link ./wiki-toolbar-context.ts}); default `wiki`. */
+
+    context?: WikiEditorContext;
 
 };
 
@@ -677,6 +683,7 @@ export function mountWikiToolbar(host: HTMLElement, view: EditorView, opts?: Wik
     toolbar.setAttribute('role', 'toolbar');
 
     toolbar.innerHTML = wikiPmToolbarInnerHtml({ attachmentButtonHtml: attachmentHtml });
+    pruneToolbarForContext(toolbar, opts?.context ?? 'wiki');
 
 
 

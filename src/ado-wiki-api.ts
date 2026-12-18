@@ -151,14 +151,25 @@ export function getWikiInfoFromUrl(): WikiInfo | null {
 }
 
 /**
+ * Organization and project from the current URL on a wiki (`/_wiki/`) or Repos (`/_git/`) page.
+ * Unlike {@link getWikiInfoFromUrl} this needs no wiki, so it also works for Files (`/_git/`) pages
+ * where only org/project based REST calls (work items) make sense.
+ */
+export function getAdoProjectInfoFromUrl(): { org: string; projectId: string } | null {
+    const m = window.location.href.match(/https?:\/\/[^/]+\/([^/]+)\/([^/]+)\/(?:_wiki|_git)\//);
+    if (!m) return null;
+    return { org: decodeUrlPathSegment(m[1]), projectId: decodeUrlPathSegment(m[2]) };
+}
+
+/**
  * Work item form URL on the current host (`…/{org}/{project}/_workitems/edit/{id}`).
- * Returns `null` when not on an ADO wiki page or id is invalid.
+ * Returns `null` when not on an ADO wiki or Repos (`/_git/`) page, or when the id is invalid.
  */
 export function buildAdoWorkItemEditHref(workItemId: string): string | null {
     const id = workItemId.trim();
     if (!/^\d{2,}$/.test(id)) return null;
     if (typeof window === 'undefined') return null;
-    const info = getWikiInfoFromUrl();
+    const info = getAdoProjectInfoFromUrl();
     if (!info) return null;
     const base = window.location.origin;
     return `${base}/${encodeURIComponent(info.org)}/${encodeURIComponent(info.projectId)}/_workitems/edit/${id}`;

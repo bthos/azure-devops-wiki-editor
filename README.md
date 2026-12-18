@@ -105,7 +105,44 @@ If the editor doesn't appear:
 1. Check the browser's console for any error messages
 2. Try refreshing the page
 3. Ensure the extension is enabled in Chrome
-4. Verify you're on a supported Azure DevOps wiki page (URL should match `*://dev.azure.com/*/_wiki/*` or `*://*.visualstudio.com/*/_wiki/*`)
+4. Verify you're on a supported Azure DevOps page (URL should match `*://dev.azure.com/*/_wiki/*` or `*://*.visualstudio.com/*/_wiki/*`, or — for Markdown files in Repos → Files — `*://dev.azure.com/*/_git/*` or `*://*.visualstudio.com/*/_git/*`)
+5. For **Repos → Files**, see [Troubleshooting Repos → Files](#troubleshooting-repos--files) below
+
+## 📝 Editing Markdown files in Repos → Files
+
+The same **Markdown ⇄ WYSIWYG** switch is available when you edit a `.md` / `.markdown` file in **Repos → Files** (URLs under `/_git/`).
+
+1. Open a Markdown file and click **Edit** (or create a new `.md` file).
+2. Flip the switch to **WYSIWYG**. The editor writes changes back into Azure DevOps's own editor, so Azure DevOps's **Commit**, **Cancel**, **Preview** and **Highlight changes** work exactly as before. The extension never commits anything itself.
+3. Flip back to **Markdown** at any time.
+
+What to expect:
+
+- **Wiki-only features are not offered** in Files: attachments / image upload, @mentions, the sub-page index, video embeds and display math (`$$…$$`).
+- **Syntax Azure DevOps doesn't render in Files stays literal text** (for example `[[_TOSP_]]`, `::: video`, `$$…$$`, `@<GUID>`).
+- **Undo history resets** after you visit **Preview** and come back to **Contents**: the WYSIWYG view is rebuilt from the file, so its formatting state and undo history start fresh.
+- **Repo-relative images** (e.g. `![](./img/a.png)`) are shown as a muted placeholder with their alt text; the Markdown itself is untouched.
+- Existing popup settings (toggle position, theme) apply to Files too.
+
+### Normalisation notes
+
+Merely switching the toggle, without editing, never changes the file. After a **real edit** in WYSIWYG, the Markdown is re-serialised, which can differ from how the file was originally written:
+
+- Hard-wrapped paragraphs become single lines — in files wrapped at a fixed width, a one-character edit can produce a much larger diff.
+- The final newline at the end of the file is removed.
+- Footnote definitions (`[^1]: note`), reference-style links (`[text][ref]` with `[ref]: url` definitions, which are inlined) and multi-line `> [!NOTE]` alerts are rewritten.
+- Table column alignment (`:--`, `--:`, `:-:`) is dropped, which changes how aligned columns render.
+- Alternative syntax is rewritten to the common form: setext headings (`===` / `---` underlines) become `#` headings, `*` bullets become `-`, `__bold__` becomes `**bold**`, `1)` lists become `1.`, `~~~` fences become ```` ``` ````, and `***` rules become `---`.
+- Literal `[`, `]`, `_`, `*` and `~` characters get backslash escapes, and backslashes inside `$$…$$` TeX are doubled (it renders the same).
+
+Text content is never dropped. If you need byte-exact control over a file's formatting, edit it in **Markdown** mode.
+
+### Troubleshooting Repos → Files
+
+- **No toggle appears on a custom domain / on-premises server:** add the domain in the extension popup.
+- **No toggle on a non-English Azure DevOps UI:** edit mode is detected from the English **Commit** / **Cancel** buttons, with the **Highlight changes** tab as a locale-independent fallback; some localised UIs may not be detected.
+- **On-premises versions with a different file editor** fail closed: no toggle is shown and the file stays in Azure DevOps's own editor.
+- The toggle is only offered for `.md` / `.markdown` files in edit mode (not for Preview, pull requests, or other file types).
 
 ## ✨ Features
 

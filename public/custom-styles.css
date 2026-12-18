@@ -103,6 +103,9 @@ body[data-theme="ms.vss-web.vsts-theme-hc-light"] {
     background-color: var(--toggle-container-bg);
     border-bottom: 1px solid var(--toggle-container-border);
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 16px;
     justify-content: flex-end;
     flex-shrink: 0;
     position: relative;
@@ -267,6 +270,46 @@ body[data-theme="ms.vss-web.vsts-theme-hc-dark"] .toggle-switch input:checked + 
 }
 
 /* ==============================================
+   TOGGLE NOTICE (polite status region in the toggle row)
+   ============================================== */
+
+/* Empty: out of the layout (so it adds no gap) but still in the accessibility tree, so the first
+   message put into it is announced. */
+#wysiwyg-notice:empty {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+
+/* Same row as the switch, on the side facing the content: left of a right-aligned switch (default),
+   right of a left-aligned one. Wraps onto its own line only when the row is too narrow. */
+#wysiwyg-notice:not(:empty) {
+    flex: 1 1 240px;
+    order: -1;
+    min-width: 0;
+    padding: 6px 10px;
+    font-family: 'Segoe UI', 'Segoe UI Web (West European)', -apple-system, BlinkMacSystemFont, Roboto, 'Helvetica Neue', sans-serif;
+    font-size: 13px;
+    color: var(--ado-text-primary);
+    background-color: var(--ado-accent-bg);
+    border-left: 3px solid var(--ado-accent-color);
+}
+
+#wysiwyg-toggle-container[data-position="left"] #wysiwyg-notice:not(:empty) {
+    order: 1;
+}
+
+#wysiwyg-notice[data-kind="error"]:not(:empty) {
+    background-color: var(--ado-danger-bg);
+    border-left-color: var(--ado-danger-color);
+}
+
+/* ==============================================
    EDITOR CONTAINER LAYOUT (Azure DevOps Integration)
    ============================================== */
 
@@ -391,6 +434,36 @@ body[data-theme="ms.vss-web.vsts-theme-hc-dark"] .toggle-switch input:checked + 
 }
 
 /* ==============================================
+   REPOS → FILES (data-context="repo-file")
+   ============================================== */
+
+/* Floating row: on Files the toggle sits above ADO's editor card (page background), not flush atop
+   the editor, so it drops the wiki bar's surface background and bottom border. */
+#wysiwyg-toggle-container[data-context="repo-file"] {
+    padding: 0 0 8px;
+    background-color: transparent;
+    border-bottom: 0;
+}
+
+/* WYSIWYG root, a sibling after ADO's (hidden) card inside the flex-column `.page-content`.
+   UX-Q1: assumes `.page-content` has a bounded height; if it does not, the min-height floor applies. */
+#wiki-editor-root[data-context="repo-file"] {
+    flex: 1 1 0;
+    min-height: 400px;
+    border: 1px solid var(--ado-border-color);
+    background-color: var(--ado-surface-bg);
+    color: var(--ado-text-primary);
+}
+
+/* Loading state: shown before the ProseMirror editor exists. */
+#wiki-editor-root[aria-busy="true"]::before {
+    content: "Loading editor\2026";
+    margin: auto;
+    font-size: 14px;
+    color: var(--ado-text-secondary);
+}
+
+/* ==============================================
    RESPONSIVE
    ============================================== */
 
@@ -405,5 +478,17 @@ body[data-theme="ms.vss-web.vsts-theme-hc-dark"] .toggle-switch input:checked + 
     
     .toggle-label {
         font-size: 12px;
+    }
+
+    #wiki-editor-root[data-context="repo-file"] {
+        min-height: 320px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .toggle-label,
+    .toggle-slider,
+    .toggle-slider:before {
+        transition: none;
     }
 }

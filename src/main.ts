@@ -20,6 +20,21 @@ import {
     isMonacoTextarea,
     type WikiMarkdownSource,
 } from './editor-source';
+import {
+    clearToggleNotice,
+    createModeToggle,
+    setToggleBusy,
+    setToggleMode,
+    showToggleNotice,
+} from './mode-toggle';
+import { detectPageContext } from './utils/page-context';
+import { createDebouncedWriter, type DebouncedWriter } from './utils/debounced-writer';
+import {
+    decideRepoFileAction,
+    evaluateRepoFileSurface,
+    type RepoFileEvaluation,
+    type RepoFileSurface,
+} from './repo-file-surface';
 
 declare global {
     interface Window {
@@ -62,15 +77,24 @@ function getMarkdownFromEditorInstance(inst: WikiEditor): string {
  *
  * In `'auto'` mode the attribute is removed so the `body[data-theme]` tokens (including the
  * High Contrast Dark/Light variants) keep applying unchanged.
+ *
+ * Repos → Files has no `.wiki-editor` ancestor: the caller passes `extraScopes` (the toggle and
+ * the root itself) that carry the attribute instead.
  */
-function setEditorDarkThemeClass(editorDiv: HTMLElement, preference: EditorThemePreference): void {
+function setEditorDarkThemeClass(
+    editorDiv: HTMLElement,
+    preference: EditorThemePreference,
+    extraScopes: readonly HTMLElement[] = [],
+): void {
     const useDarkTheme = preference === 'auto' ? isDarkTheme() : preference === 'dark';
     editorDiv.classList.toggle(WIKI_EDITOR_DARK_CLASS, useDarkTheme);
-    const container = editorDiv.closest('.wiki-editor');
-    if (preference === 'auto') {
-        container?.removeAttribute('data-wiki-editor-theme');
-    } else {
-        container?.setAttribute('data-wiki-editor-theme', preference);
+    const scopes = [editorDiv.closest('.wiki-editor'), ...extraScopes];
+    for (const scope of scopes) {
+        if (preference === 'auto') {
+            scope?.removeAttribute('data-wiki-editor-theme');
+        } else {
+            scope?.setAttribute('data-wiki-editor-theme', preference);
+        }
     }
 }
 
@@ -89,6 +113,19 @@ function getEditorThemePreference(): Promise<EditorThemePreference> {
     });
 }
 
+/** Reads the popup's toggle-position setting (`togglePosition` in `chrome.storage.sync`); defaults to `'right'`. */
+function getTogglePosition(): Promise<string> {
+    return new Promise((resolve) => {
+        if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.sync) {
+            resolve('right');
+            return;
+        }
+        chrome.storage.sync.get(['togglePosition'], (result) => {
+            resolve(result.togglePosition || 'right');
+        });
+    });
+}
+
 function isElementVisible(element: HTMLElement): boolean {
     return !!(element.offsetWidth || element.offsetHeight || element.getClientRects().length) &&
         window.getComputedStyle(element).display !== 'none';
@@ -103,23 +140,6 @@ function findClosest(element: HTMLElement, selector: string): HTMLElement | null
         }
     }
     return currentElement;
-}
-
-function createModeToggle(position: string = 'right'): HTMLElement {
-    const container = document.createElement('div');
-    container.id = 'wysiwyg-toggle-container';
-    container.setAttribute('data-position', position);
-    container.innerHTML = `
-        <div class="wysiwyg-toggle">
-            <span class="toggle-label markdown-label active">Markdown</span>
-            <label class="toggle-switch">
-                <input type="checkbox" id="wysiwyg-toggle-input">
-                <span class="toggle-slider"></span>
-            </label>
-            <span class="toggle-label wysiwyg-label">WYSIWYG</span>
-        </div>
-    `;
-    return container;
 }
 
 function syncEditorToSource(source: WikiMarkdownSource): void {
@@ -231,6 +251,54 @@ function updateToggleLabels(isWysiwyg: boolean): void {
     }
 }
 
+/**
+ * Keeps the caret visible when typing inside a code block that scrolls horizontally.
+ * Returns the function that removes the listeners (null when the editor has no `.ProseMirror` yet).
+ */
+function bindCodeBlockScrollListeners(editorDiv: HTMLElement): (() => void) | null {
+    const proseMirror = editorDiv.querySelector('.ProseMirror');
+    if (!proseMirror) {
+        return null;
+    }
+
+    const scrollCodeBlockToCursor = () => {
+        const selection = window.getSelection();
+        if (!selection || selection.rangeCount === 0) return;
+
+        const range = selection.getRangeAt(0);
+        const cursorNode = range.startContainer;
+        const cursorPre =
+            cursorNode.nodeType === Node.TEXT_NODE
+                ? cursorNode.parentElement?.closest('pre')
+                : cursorNode.nodeType === Node.ELEMENT_NODE
+                  ? (cursorNode as Element).closest('pre')
+                  : null;
+
+        if (cursorPre) {
+            const cursorRect = range.getBoundingClientRect();
+            const preRect = cursorPre.getBoundingClientRect();
+            const pre = cursorPre as HTMLElement;
+
+            const cursorLeft = cursorRect.left - preRect.left + pre.scrollLeft;
+
+            if (cursorLeft < pre.scrollLeft) {
+                pre.scrollLeft = Math.max(0, cursorLeft - 20);
+            } else if (cursorLeft > pre.scrollLeft + pre.clientWidth - 20) {
+                pre.scrollLeft = cursorLeft - pre.clientWidth + 20;
+            }
+        }
+    };
+
+    const onInput = () => setTimeout(scrollCodeBlockToCursor, 50);
+    const onSelectionChange = () => setTimeout(scrollCodeBlockToCursor, 50);
+    proseMirror.addEventListener('input', onInput);
+    document.addEventListener('selectionchange', onSelectionChange);
+    return () => {
+        proseMirror.removeEventListener('input', onInput);
+        document.removeEventListener('selectionchange', onSelectionChange);
+    };
+}
+
 async function initializeEditor(source: WikiMarkdownSource, editorDiv: HTMLElement): Promise<void> {
     detachCodeBlockScrollListeners?.();
     detachCodeBlockScrollListeners = null;
@@ -302,45 +370,7 @@ async function initializeEditor(source: WikiMarkdownSource, editorDiv: HTMLEleme
             formWikiSubmitHandlers.set(form, submitHandler);
         }
 
-        const proseMirror = editorDiv.querySelector('.ProseMirror');
-        if (proseMirror) {
-            const scrollCodeBlockToCursor = () => {
-                const selection = window.getSelection();
-                if (!selection || selection.rangeCount === 0) return;
-
-                const range = selection.getRangeAt(0);
-                const cursorNode = range.startContainer;
-                const cursorPre =
-                    cursorNode.nodeType === Node.TEXT_NODE
-                        ? cursorNode.parentElement?.closest('pre')
-                        : cursorNode.nodeType === Node.ELEMENT_NODE
-                          ? (cursorNode as Element).closest('pre')
-                          : null;
-
-                if (cursorPre) {
-                    const cursorRect = range.getBoundingClientRect();
-                    const preRect = cursorPre.getBoundingClientRect();
-                    const pre = cursorPre as HTMLElement;
-
-                    const cursorLeft = cursorRect.left - preRect.left + pre.scrollLeft;
-
-                    if (cursorLeft < pre.scrollLeft) {
-                        pre.scrollLeft = Math.max(0, cursorLeft - 20);
-                    } else if (cursorLeft > pre.scrollLeft + pre.clientWidth - 20) {
-                        pre.scrollLeft = cursorLeft - pre.clientWidth + 20;
-                    }
-                }
-            };
-
-            const onInput = () => setTimeout(scrollCodeBlockToCursor, 50);
-            const onSelectionChange = () => setTimeout(scrollCodeBlockToCursor, 50);
-            proseMirror.addEventListener('input', onInput);
-            document.addEventListener('selectionchange', onSelectionChange);
-            detachCodeBlockScrollListeners = () => {
-                proseMirror.removeEventListener('input', onInput);
-                document.removeEventListener('selectionchange', onSelectionChange);
-            };
-        }
+        detachCodeBlockScrollListeners = bindCodeBlockScrollListeners(editorDiv);
 
         console.log('WikiEditor initialized');
     } catch (error) {
@@ -377,7 +407,7 @@ function findMarkdownSource(): WikiMarkdownSource | null {
     return source;
 }
 
-function setupEditor(): void {
+function setupWikiEditor(): void {
     // Drive setup off live DOM state, not a sticky latch. Our toggle lives
     // inside ADO's React tree, so it is present iff the *current* edit surface
     // is already wired up. After a SPA navigation ADO unmounts the old page
@@ -409,7 +439,7 @@ function setupEditor(): void {
     // away — this blocks the observer/poll from re-entering and double-mounting
     // while the async storage read below is in flight. Position is a cosmetic
     // attribute, so default to 'right' and refine it once storage resolves.
-    const toggle = createModeToggle('right');
+    const toggle = createModeToggle('right', 'wiki');
     wikiEditor.insertBefore(toggle, wikiEditor.firstChild);
 
     const toggleInput = document.querySelector('#wysiwyg-toggle-input') as HTMLInputElement;
@@ -429,6 +459,379 @@ function setupEditor(): void {
             toggle.setAttribute('data-position', position);
         });
     }
+}
+
+// ── Repos → Files ─────────────────────────────────────────────────────────────
+//
+// The Files edit surface differs from the wiki's in three ways that shape this section:
+//  - ADO's React tree owns `.page-content` and swaps its children when the user flips
+//    Contents / Preview / Highlight changes, so our toggle and root are foreign nodes there and
+//    must be reconciled on every observer/poll tick (see `repo-file-surface.ts`).
+//  - Monaco is the only editor and ADO's own Commit reads its model, so every WYSIWYG edit is
+//    written (debounced) to that model; we never commit anything ourselves.
+//  - There is no wiki here: no attachment / mention services, no wiki API calls.
+
+const REPO_FILE_INIT_FAILURE_NOTICE = "Couldn't open the WYSIWYG editor for this file. The Markdown is unchanged.";
+const REPO_FILE_INIT_FAILURE_NOTICE_TTL_MS = 8000;
+const REPO_FILE_IMAGE_NOTICE_TTL_MS = 6000;
+
+interface RepoFileMount {
+    /** `data-uri` of the Monaco host this mount belongs to: the identity of the edit surface. */
+    readonly dataUri: string;
+    readonly source: WikiMarkdownSource;
+    readonly toggle: HTMLElement;
+    readonly root: HTMLElement;
+    readonly writer: DebouncedWriter;
+    /** Settings (position, theme) have been read and applied; the editor waits for them. */
+    settingsReady: Promise<void>;
+    /** The child of `.page-content` holding ADO's editor; replaced by React at times, so refreshed from each evaluation. */
+    card: HTMLElement;
+    /** Inline `display` of `card` before WYSIWYG hid it. */
+    cardDisplay: string;
+    cardHidden: boolean;
+    editor: WikiEditor | null;
+    detachScrollListeners: (() => void) | null;
+    /** The user's chosen mode; also what returning to the Contents tab restores. */
+    wysiwyg: boolean;
+    /** ADO shows Preview / Highlight changes: toggle and root are hidden. */
+    suspended: boolean;
+    /** Bumped to abandon an in-flight asynchronous editor init. */
+    initSeq: number;
+    disposers: Array<() => void>;
+}
+
+let repoFile: RepoFileMount | null = null;
+
+/** Last chosen mode per file (host `data-uri`) for the life of the page; a different file starts in Markdown. */
+const lastModeByDataUri = new Map<string, boolean>();
+
+/**
+ * Visibility predicate for the Monaco host. While WYSIWYG hides ADO's card the host is invisible by
+ * our own doing, yet it must still be found: otherwise a file → file switch inside that same card
+ * would read as "pending" forever and the previous file's WYSIWYG would stay.
+ */
+function isRepoFileHostVisible(el: HTMLElement): boolean {
+    return isElementVisible(el) || (repoFile !== null && repoFile.cardHidden && repoFile.card.contains(el));
+}
+
+/** Resolves after the next paint (or 100 ms, whichever is first: rAF does not run in background tabs). */
+function afterNextPaint(): Promise<void> {
+    return new Promise((resolve) => {
+        const timer = window.setTimeout(resolve, 100);
+        window.requestAnimationFrame(() => {
+            window.clearTimeout(timer);
+            window.setTimeout(resolve, 0);
+        });
+    });
+}
+
+function hideRepoFileCard(mount: RepoFileMount): void {
+    if (mount.cardHidden) return;
+    mount.cardDisplay = mount.card.style.display;
+    mount.card.style.display = 'none';
+    mount.cardHidden = true;
+}
+
+function restoreRepoFileCard(mount: RepoFileMount): void {
+    if (!mount.cardHidden) return;
+    mount.card.style.display = mount.cardDisplay;
+    mount.cardHidden = false;
+}
+
+/** Moves focus out of nodes about to be hidden or removed, to the ADO tab that was clicked (else Commit). */
+function rescueRepoFileFocus(mount: RepoFileMount): void {
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement) || !(mount.root.contains(active) || mount.toggle.contains(active))) {
+        return;
+    }
+    const target =
+        document.querySelector<HTMLElement>('.bolt-tabbar-tabs [role="tab"][aria-selected="true"]') ??
+        document.querySelector<HTMLElement>('.repos-files-header-commandbar button');
+    if (target) {
+        target.focus({ preventScroll: true });
+    } else {
+        active.blur();
+    }
+}
+
+function destroyRepoFileEditor(mount: RepoFileMount): void {
+    mount.detachScrollListeners?.();
+    mount.detachScrollListeners = null;
+    if (mount.editor) {
+        try {
+            mount.editor.destroy();
+        } catch (e) {
+            console.warn('Error destroying editor:', e);
+        }
+        mount.editor = null;
+    }
+    mount.root.replaceChildren();
+    mount.root.removeAttribute('aria-busy');
+}
+
+/** The write-back: ProseMirror → Markdown → Monaco model (a no-op when the model already holds the text). */
+function writeRepoFileModel(mount: RepoFileMount): void {
+    if (!mount.editor) return;
+    mount.source.setValue(postprocessAdoMarkers(mount.editor.getMarkdown()));
+}
+
+async function initializeRepoFileEditor(mount: RepoFileMount): Promise<void> {
+    const seq = ++mount.initSeq;
+    await Promise.all([afterNextPaint(), mount.settingsReady]);
+    if (repoFile !== mount || mount.initSeq !== seq) {
+        return; // suspended, reverted or torn down while loading
+    }
+
+    try {
+        destroyRepoFileEditor(mount);
+        mount.root.setAttribute('aria-busy', 'true');
+        const markdown = preprocessMentions(mount.source.getValue());
+        mount.editor = new WikiEditor(mount.root, markdown, {
+            context: 'repo-file',
+            onNotice: (message) => showToggleNotice(mount.toggle, message, REPO_FILE_IMAGE_NOTICE_TTL_MS, 'info'),
+            onDocChanged: () => mount.writer.schedule(),
+        });
+        mount.detachScrollListeners = bindCodeBlockScrollListeners(mount.root);
+        mount.root.removeAttribute('aria-busy');
+        setToggleBusy(mount.toggle, false);
+    } catch (error) {
+        console.error('Failed to initialize WikiEditor for a repository file:', error);
+        disableRepoFileWysiwyg(mount);
+        showToggleNotice(mount.toggle, REPO_FILE_INIT_FAILURE_NOTICE, REPO_FILE_INIT_FAILURE_NOTICE_TTL_MS, 'error');
+    }
+}
+
+/** Focus stays where it is (the switch): a keyboard toggle must not move it, and neither must Monaco's relayout. */
+function enableRepoFileWysiwyg(mount: RepoFileMount): void {
+    mount.wysiwyg = true;
+    lastModeByDataUri.set(mount.dataUri, true);
+
+    clearToggleNotice(mount.toggle);
+    setToggleMode(mount.toggle, true);
+    setToggleBusy(mount.toggle, true);
+    hideRepoFileCard(mount);
+    mount.root.setAttribute('aria-busy', 'true');
+    mount.root.style.display = '';
+
+    void initializeRepoFileEditor(mount);
+}
+
+function disableRepoFileWysiwyg(mount: RepoFileMount): void {
+    mount.wysiwyg = false;
+    lastModeByDataUri.set(mount.dataUri, false);
+    mount.initSeq++;
+
+    mount.writer.flush();
+    destroyRepoFileEditor(mount);
+
+    clearToggleNotice(mount.toggle);
+    setToggleMode(mount.toggle, false);
+    setToggleBusy(mount.toggle, false);
+    mount.root.style.display = 'none';
+    restoreRepoFileCard(mount);
+
+    mount.source.afterShow();
+}
+
+function mountRepoFile(surface: RepoFileSurface): void {
+    // A second content-script run (background re-injection + declarative injection) has its own module
+    // state; the DOM is the cross-run truth, so never mount a second editor over an existing toggle.
+    if (document.getElementById('wysiwyg-toggle-container')) {
+        return;
+    }
+    if (!isMonacoBridgeReady()) {
+        return;
+    }
+    const source = createMonacoSource(surface.host, document, { container: surface.card, strict: true });
+    if (!source) {
+        if (!warnedNoMonacoModel) {
+            warnedNoMonacoModel = true;
+            console.warn('Azure DevOps Wiki Editor: Monaco editor found but its model is not reachable; WYSIWYG toggle not added.');
+        }
+        return;
+    }
+
+    const toggle = createModeToggle('right', 'repo-file');
+    const root = document.createElement('div');
+    root.id = WIKI_EDITOR_ROOT_ID;
+    root.setAttribute('data-context', 'repo-file');
+    root.style.display = 'none';
+
+    const mount: RepoFileMount = {
+        dataUri: surface.dataUri,
+        source,
+        toggle,
+        root,
+        writer: createDebouncedWriter(() => writeRepoFileModel(mount)),
+        settingsReady: Promise.resolve(),
+        card: surface.card,
+        cardDisplay: '',
+        cardHidden: false,
+        editor: null,
+        detachScrollListeners: null,
+        wysiwyg: false,
+        suspended: false,
+        initSeq: 0,
+        disposers: [],
+    };
+
+    // Toggle first in `.page-content` (first focusable there), root right after the card so React's
+    // reconciliation of the card itself is unaffected.
+    surface.pageContent.insertBefore(toggle, surface.pageContent.firstChild);
+    surface.card.after(root);
+    repoFile = mount;
+
+    setEditorDarkThemeClass(root, 'auto', [root, toggle]);
+    mount.settingsReady = Promise.all([getTogglePosition(), getEditorThemePreference()]).then(([position, preference]) => {
+        if (repoFile !== mount) return;
+        toggle.setAttribute('data-position', position);
+        setEditorDarkThemeClass(root, preference, [root, toggle]);
+    });
+
+    const input = toggle.querySelector<HTMLInputElement>('#wysiwyg-toggle-input');
+    input?.addEventListener('change', () => {
+        if (input.checked) {
+            enableRepoFileWysiwyg(mount);
+        } else {
+            disableRepoFileWysiwyg(mount);
+        }
+    });
+
+    // ADO's Commit / Preview read the Monaco model on pointerdown → click: get the last keystrokes in first.
+    const flush = (): void => mount.writer.flush();
+    root.addEventListener('focusout', flush);
+    document.addEventListener('visibilitychange', flush);
+    document.addEventListener('pointerdown', flush, true);
+    mount.disposers.push(() => {
+        document.removeEventListener('visibilitychange', flush);
+        document.removeEventListener('pointerdown', flush, true);
+    });
+
+    if (lastModeByDataUri.get(surface.dataUri) === true) {
+        enableRepoFileWysiwyg(mount);
+    }
+}
+
+/**
+ * `ended`: the edit session is over (Commit, Cancel, leave, file → file): pending text is dropped and
+ * the file's remembered mode forgotten. `detached`: React rebuilt the DOM under us but the session
+ * continues: pending text is written first and the mode is kept for the re-mount.
+ */
+function teardownRepoFile(reason: 'ended' | 'detached'): void {
+    const mount = repoFile;
+    if (!mount) return;
+    repoFile = null;
+    mount.initSeq++;
+
+    if (reason === 'detached') {
+        mount.writer.flush();
+    } else {
+        mount.writer.cancel();
+        lastModeByDataUri.delete(mount.dataUri);
+    }
+    rescueRepoFileFocus(mount);
+    destroyRepoFileEditor(mount);
+    mount.disposers.forEach((dispose) => dispose());
+    restoreRepoFileCard(mount);
+    clearToggleNotice(mount.toggle);
+    mount.toggle.remove();
+    mount.root.remove();
+}
+
+function suspendRepoFile(mount: RepoFileMount): void {
+    mount.initSeq++;
+    mount.writer.flush();
+    rescueRepoFileFocus(mount);
+    // The editor is rebuilt from the model on return (D11), so there is nothing worth keeping alive.
+    destroyRepoFileEditor(mount);
+    mount.suspended = true;
+    restoreRepoFileCard(mount);
+    clearToggleNotice(mount.toggle);
+    setToggleBusy(mount.toggle, false);
+    mount.root.style.display = 'none';
+    mount.toggle.style.display = 'none';
+}
+
+function resumeRepoFile(mount: RepoFileMount): void {
+    mount.suspended = false;
+    mount.toggle.style.display = '';
+    setToggleMode(mount.toggle, mount.wysiwyg);
+    if (mount.wysiwyg) {
+        enableRepoFileWysiwyg(mount);
+    }
+}
+
+/** Fresh-DOM rule: ADO may have recreated the editor card; always bind to the one in the current DOM. */
+function adoptRepoFileCard(mount: RepoFileMount, card: HTMLElement): void {
+    if (mount.card === card) return;
+    restoreRepoFileCard(mount);
+    mount.card = card;
+    if (mount.wysiwyg && !mount.suspended) {
+        hideRepoFileCard(mount);
+    }
+}
+
+/**
+ * Our nodes are still wired into the page that `ev` describes. False once React rebuilt
+ * `.page-content` (toggle/root detached or re-parented), e.g. after Preview → Contents.
+ */
+function isRepoFileMountIntact(mount: RepoFileMount, ev: RepoFileEvaluation): boolean {
+    if (!mount.toggle.isConnected || !mount.root.isConnected) return false;
+    if (ev.state !== 'active') return true;
+    const { pageContent } = ev.surface;
+    return mount.toggle.parentElement === pageContent && mount.root.parentElement === pageContent;
+}
+
+/** Runs on every observer/poll tick (also while mounted): brings the mounted state in line with the DOM. */
+function reconcileRepoFile(): void {
+    const ev = evaluateRepoFileSurface(document, window.location.href, isRepoFileHostVisible);
+
+    if (repoFile && !isRepoFileMountIntact(repoFile, ev)) {
+        teardownRepoFile('detached');
+    }
+
+    const action = decideRepoFileAction(
+        repoFile && { dataUri: repoFile.dataUri, suspended: repoFile.suspended },
+        ev,
+    );
+
+    switch (action) {
+        case 'mount':
+            if (ev.state === 'active') mountRepoFile(ev.surface);
+            break;
+        case 'keep':
+            if (repoFile && ev.state === 'active') adoptRepoFileCard(repoFile, ev.surface.card);
+            break;
+        case 'suspend':
+            if (repoFile) suspendRepoFile(repoFile);
+            break;
+        case 'resume':
+            if (repoFile && ev.state === 'active') {
+                adoptRepoFileCard(repoFile, ev.surface.card);
+                resumeRepoFile(repoFile);
+            }
+            break;
+        case 'teardown':
+            teardownRepoFile('ended');
+            break;
+        case 'remount':
+            teardownRepoFile('ended');
+            if (ev.state === 'active') mountRepoFile(ev.surface);
+            break;
+        case 'none':
+            break;
+    }
+}
+
+function setupEditor(): void {
+    if (detectPageContext(window.location.href) === 'repo-file') {
+        reconcileRepoFile();
+        return;
+    }
+
+    // Navigated away from Files (SPA): the page we mounted on is gone.
+    teardownRepoFile('ended');
+    setupWikiEditor();
 }
 
 function armPoll(): void {
@@ -457,13 +860,25 @@ function armPoll(): void {
     tick();
 }
 
+/** True when every mutation happened inside our own Files nodes (typing in the WYSIWYG, notices): nothing to reconcile. */
+function isOwnRepoFileMutationBatch(mutations: MutationRecord[]): boolean {
+    const mount = repoFile;
+    return (
+        mount !== null &&
+        mutations.every((mutation) => mount.root.contains(mutation.target) || mount.toggle.contains(mutation.target))
+    );
+}
+
 function observeDOM(): void {
     // Connect the observer once and keep it connected for the lifetime of the
     // document. ADO renders the wiki as a SPA, so document.body persists across
     // in-app navigations; a single long-lived observer re-detects each new edit
     // surface without us tearing down and reconnecting on every route change.
     if (!window.editorObserver) {
-        window.editorObserver = new MutationObserver(() => {
+        window.editorObserver = new MutationObserver((mutations) => {
+            if (isOwnRepoFileMutationBatch(mutations)) {
+                return;
+            }
             setupEditor();
         });
 
@@ -478,21 +893,23 @@ function observeDOM(): void {
 
 /**
  * Re-arm editor setup after an in-document SPA navigation (pushState /
- * replaceState / popstate). Azure DevOps renders the wiki as a single-page app,
- * so navigating between pages never triggers the declarative content-script
- * injection. Our toggle lives inside ADO's React tree and is unmounted when the
- * old page tears down, so we don't remove anything ourselves — we just re-arm
- * the bounded poll. The always-on MutationObserver (kept connected by
- * observeDOM) does the heavy lifting of detecting the new edit surface.
+ * replaceState / popstate). Azure DevOps renders the wiki and Repos → Files as
+ * a single-page app, so navigating between pages never triggers the declarative
+ * content-script injection. In the wiki our toggle lives inside ADO's React tree
+ * and is unmounted when the old page tears down, so we don't remove anything
+ * ourselves — we just re-arm the bounded poll. On Files our nodes are foreign
+ * to React, so `setupEditor` reconciles them on every tick. The always-on
+ * MutationObserver (kept connected by observeDOM) does the heavy lifting of
+ * detecting the new edit surface.
  *
  * Safe to call on every history event: if the current edit surface is still
  * mounted (e.g. ADO updated the URL while the user keeps editing), setupEditor
- * sees our toggle and returns immediately, so re-arming is a no-op — and we
- * deliberately do NOT touch isWysiwygMode, which would corrupt an active edit.
+ * keeps it as is, so re-arming is a no-op — and we deliberately do NOT touch
+ * isWysiwygMode, which would corrupt an active edit.
  */
 function handleSpaNavigation(): void {
-    if (!/\/_wiki\//i.test(window.location.href)) {
-        // Navigated away from the wiki — leave the observer running but don't poll.
+    if (detectPageContext(window.location.href) === null) {
+        // Navigated away from the wiki / Files — leave the observer running but don't poll.
         return;
     }
 
@@ -507,7 +924,10 @@ function handleEditorThemeChange(): void {
     }
 
     void getEditorThemePreference().then((preference) => {
-        setEditorDarkThemeClass(editorDiv, preference);
+        // Files has no `.wiki-editor` ancestor: the toggle and the root carry the theme attribute themselves.
+        const mount = repoFile;
+        const extraScopes = mount && mount.root === editorDiv ? [editorDiv, mount.toggle] : [];
+        setEditorDarkThemeClass(editorDiv, preference, extraScopes);
     });
 }
 

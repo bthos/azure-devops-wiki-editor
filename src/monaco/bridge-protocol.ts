@@ -23,6 +23,11 @@ export interface MonacoBridgeRequest {
     uri: string;
     /** New full document text for `set`. */
     value?: string;
+    /**
+     * Resolve the model by `uri` only; never fall back to "the single markdown model". Repos → Files
+     * needs this: discarded buffers keep stale models alive, so a fallback could pick the wrong file.
+     */
+    strict?: boolean;
 }
 
 export interface MonacoBridgeResponse {

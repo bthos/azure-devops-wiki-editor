@@ -2,7 +2,7 @@
  * Azure DevOps Work Item Tracking — fetch fields for inline preview (same cookies as wiki page).
  */
 
-import { getWikiInfoFromUrl } from '../ado-wiki-api';
+import { getAdoProjectInfoFromUrl } from '../ado-wiki-api';
 
 export type AdoWorkItemPreview = {
     id: string;
@@ -22,7 +22,7 @@ export async function fetchAdoWorkItemPreview(id: string, signal?: AbortSignal):
     if (typeof window === 'undefined') {
         return null;
     }
-    const info = getWikiInfoFromUrl();
+    const info = getAdoProjectInfoFromUrl();
     if (!info) {
         return null;
     }

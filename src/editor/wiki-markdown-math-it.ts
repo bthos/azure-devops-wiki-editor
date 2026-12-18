@@ -248,9 +248,14 @@ function wikiMathInline(state: StateInline, silent: boolean): boolean {
     return wikiMathInlineParen(state, silent);
 }
 
+/** Inline math only (`$…$`, `\(…\)`) — no display blocks; for contexts where `$$` / `\[` stay literal text. */
+export function wikiMathInlineMarkdownIt(md: MarkdownIt): void {
+    /** Before `escape` so `\$` / `\\(` are not eaten before we see math delimiters. */
+    md.inline.ruler.before('escape', 'wiki_math_inline', wikiMathInline);
+}
+
 export function wikiMathMarkdownIt(md: MarkdownIt): void {
     md.block.ruler.before('paragraph', 'wiki_math_block_dollar', wikiMathBlockDollar);
     md.block.ruler.before('paragraph', 'wiki_math_block_bracket', wikiMathBlockBracket);
-    /** Before `escape` so `\$` / `\\(` are not eaten before we see math delimiters. */
-    md.inline.ruler.before('escape', 'wiki_math_inline', wikiMathInline);
+    wikiMathInlineMarkdownIt(md);
 }

@@ -143,7 +143,7 @@ function addDomain() {
                 
                 input.value = '';
                 renderDomainList(domains);
-                showStatus('Domain added! Reload wiki pages to apply.', 'success');
+                showStatus('Domain added! Reload Azure DevOps pages to apply.', 'success');
                 
                 // Register the content script for this domain
                 registerContentScript(domain);
@@ -183,7 +183,8 @@ function registerContentScript(domain) {
     
     chrome.scripting.registerContentScripts([{
         id: scriptId,
-        matches: [`*://${domain}/*/_wiki/*`],
+        // Keep in sync with customDomainMatchPatterns() in src/utils/page-context.ts (this file is not bundled).
+        matches: [`*://${domain}/*/_wiki/*`, `*://${domain}/*/_git/*`],
         js: ['content.js'],
         css: ['content.css', 'custom-styles.css'],
         runAt: 'document_idle'

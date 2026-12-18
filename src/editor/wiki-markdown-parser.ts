@@ -7,6 +7,8 @@ import { WIKI_MATH_MAX_TEX_CHARS } from './wiki-math-katex';
 import { taskListCheckedFromListItemOpen, type MdToken } from './wiki-task-list-tokens';
 import { isWikiHtmlInlineClosingSpan, tryParseWikiStyleSpanOpenHtml } from './wiki-text-color';
 import { normalizeWikiVideoEmbedInput } from './wiki-video-url';
+import { REPO_FILE_LITERAL_TOKEN } from './wiki-markdown-repo-file-literal-it';
+import type { WikiEditorContext } from './wiki-toolbar-context';
 
 const wikiTokens = {
     ...defaultMarkdownParser.tokens,
@@ -98,6 +100,8 @@ const wikiTokens = {
             return { tex };
         },
     },
+    /** Plain-text paragraph from {@link ./wiki-markdown-repo-file-literal-it.ts} (`repo-file` context only). */
+    [REPO_FILE_LITERAL_TOKEN]: { block: 'paragraph' as const, noCloseToken: true as const },
 };
 
 type TokenHandler = (
@@ -195,9 +199,10 @@ function patchInlineForTableCells(parser: MarkdownParser): void {
 
 /**
  * Markdown → ProseMirror document using the wiki schema (CommonMark + GFM tables + ADO TOC/TOSP/HTML atoms).
+ * `context: 'repo-file'` (Repos → Files) keeps wiki-only syntax as literal text; see {@link createWikiMarkdownIt}.
  */
-export function createWikiMarkdownParser(): MarkdownParser {
-    const parser = new MarkdownParser(wikiSchema, createWikiMarkdownIt(), wikiTokens);
+export function createWikiMarkdownParser(opts?: { context?: WikiEditorContext }): MarkdownParser {
+    const parser = new MarkdownParser(wikiSchema, createWikiMarkdownIt(opts), wikiTokens);
     patchInlineForTableCells(parser);
     patchHtmlInlineForWiki(parser);
     return parser;

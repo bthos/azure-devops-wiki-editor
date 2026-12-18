@@ -54,9 +54,27 @@ import { WIKI_EDITOR_SHELL_CLASS } from './wiki-editor-dom';
 
 import { wikiEditorHistoryOptions } from './wiki-editor-history-config';
 
+import { repoFileImageGuardPlugin, repoFileImagePlaceholderPlugin } from './wiki-repo-file-image';
+
+import type { WikiEditorContext } from './wiki-toolbar-context';
+
+import type { MarkdownParser } from 'prosemirror-markdown';
+
 
 
 const wikiMarkdownParser = createWikiMarkdownParser();
+
+let repoFileMarkdownParser: MarkdownParser | undefined;
+
+function markdownParserFor(context: WikiEditorContext) {
+
+    if (context === 'wiki') return wikiMarkdownParser;
+
+    return (repoFileMarkdownParser ??= createWikiMarkdownParser({ context }));
+
+}
+
+const noop = (): void => {};
 
 
 
@@ -77,6 +95,18 @@ export type WikiEditorOptions = {
     /** When set, @mention uses Core REST team member picker instead of a plain prompt. */
 
     mentionService?: AdoMentionService | null;
+
+    /**
+     * Where the editor runs. `repo-file` (Repos → Files): wiki-only toolbar controls are removed, wiki-only syntax stays
+     * literal text, repo-relative images render as a placeholder, and attachment / mention services are ignored.
+     * Default `wiki`.
+     */
+
+    context?: WikiEditorContext;
+
+    /** Short user-facing message the host should show (e.g. a pasted image that cannot be stored in `repo-file`). */
+
+    onNotice?: (message: string) => void;
 
 };
 
@@ -175,15 +205,27 @@ export class WikiEditor {
 
 
 
-        const doc = wikiMarkdownParser.parse(markdown, {});
+        const context = options?.context ?? 'wiki';
+
+        const repoFile = context === 'repo-file';
+
+        const attachmentService = repoFile ? null : (options?.attachmentService ?? null);
+
+        const mentionService = repoFile ? null : (options?.mentionService ?? null);
+
+        const doc = markdownParserFor(context).parse(markdown, {});
 
         const extraPlugins: Plugin[] = [];
 
-        if (options?.attachmentService) {
+        if (repoFile) {
 
-            extraPlugins.push(wikiAttachmentDisplaySrcPlugin(options.attachmentService));
+            extraPlugins.push(repoFileImageGuardPlugin(options?.onNotice ?? noop), repoFileImagePlaceholderPlugin());
 
-            extraPlugins.push(wikiAttachmentPasteDropPlugin(options.attachmentService));
+        } else if (attachmentService) {
+
+            extraPlugins.push(wikiAttachmentDisplaySrcPlugin(attachmentService));
+
+            extraPlugins.push(wikiAttachmentPasteDropPlugin(attachmentService));
 
         }
 
@@ -225,9 +267,11 @@ export class WikiEditor {
 
             ? mountWikiToolbar(shell, this.view, {
 
-                  attachmentService: options?.attachmentService ?? null,
+                  attachmentService,
 
-                  mentionService: options?.mentionService ?? null,
+                  mentionService,
+
+                  context,
 
               })
 

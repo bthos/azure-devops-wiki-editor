@@ -549,3 +549,25 @@
     display: flex;
     justify-content: flex-end;
 }
+
+/* Repos → Files: repo-relative image shown as a muted stand-in (alt text visible, title = path). */
+.wiki-repo-file-image-placeholder {
+    display: inline-block;
+    max-width: 100%;
+    padding: 0 6px;
+    border: 1px dashed var(--ado-border-color, #eaeaea);
+    border-radius: 2px;
+    background-color: var(--ado-surface-secondary, #faf9f8);
+    color: var(--ado-text-secondary, rgba(0, 0, 0, 0.55));
+    font-size: 12px;
+    line-height: 20px;
+    vertical-align: baseline;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    user-select: none;
+}
+
+.ProseMirror-selectednode.wiki-repo-file-image-placeholder {
+    outline: 2px solid var(--ado-accent-color, rgba(0, 120, 212, 1));
+}

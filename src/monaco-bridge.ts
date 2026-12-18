@@ -49,18 +49,19 @@ function languageOf(model: MonacoTextModelLike): string {
 
 /**
  * Resolves the editor's text model: by the `data-uri` Monaco stamps on its `.monaco-editor` node,
- * else the only live markdown model on the page (ADO's wiki model uses the `wiki-markdown`
- * language id). Never guesses between several candidates.
+ * else (unless `strict`) the only live markdown model on the page (ADO's wiki model uses the
+ * `wiki-markdown` language id). Never guesses between several candidates.
  */
-export function resolveModel(monaco: MonacoLike, uri: string): MonacoTextModelLike | null {
+export function resolveModel(monaco: MonacoLike, uri: string, options: { strict?: boolean } = {}): MonacoTextModelLike | null {
     if (uri) {
         try {
             const model = monaco.editor.getModel(monaco.Uri.parse(uri));
             if (model && !model.isDisposed()) return model;
         } catch {
-            // fall through to the markdown-model fallback
+            // fall through: to the markdown-model fallback (non-strict) or null (strict)
         }
     }
+    if (options.strict) return null;
     const markdownModels = monaco.editor
         .getModels()
         .filter((m) => !m.isDisposed() && /markdown/i.test(languageOf(m)));
@@ -71,7 +72,7 @@ export function handleBridgeRequest(monaco: MonacoLike | undefined, req: MonacoB
     if (!monaco || !monaco.editor || !monaco.Uri) {
         return { id: req.id, ok: false, error: 'window.monaco is not available' };
     }
-    const model = resolveModel(monaco, req.uri);
+    const model = resolveModel(monaco, req.uri, { strict: req.strict === true });
     if (!model) {
         return { id: req.id, ok: false, error: `no Monaco model for ${req.uri || '(no uri)'}` };
     }

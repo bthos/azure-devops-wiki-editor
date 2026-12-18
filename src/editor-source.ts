@@ -6,6 +6,8 @@
  *   only the MAIN-world bridge (`src/monaco-bridge.ts`) can reach. Monaco's own hidden
  *   `textarea.inputarea` also sits inside `.we-ta-container`, but it holds only ~10 lines around
  *   the cursor, so it must never be treated as the classic textarea.
+ * - Repos → Files: always Monaco (no textarea variant); `createMonacoSource` with `strict` and the
+ *   `.bolt-card` as container.
  */
 
 import {
@@ -60,6 +62,7 @@ export function callMonacoBridge(
     uri: string,
     value?: string,
     doc: Document = document,
+    strict?: boolean,
 ): MonacoBridgeResponse | null {
     const id = `${Date.now().toString(36)}-${++requestSeq}`;
     let response: MonacoBridgeResponse | null = null;
@@ -77,7 +80,9 @@ export function callMonacoBridge(
 
     doc.addEventListener(MONACO_BRIDGE_RESPONSE, onResponse);
     try {
-        doc.dispatchEvent(new CustomEvent(MONACO_BRIDGE_REQUEST, { detail: JSON.stringify({ id, op, uri, value }) }));
+        doc.dispatchEvent(
+            new CustomEvent(MONACO_BRIDGE_REQUEST, { detail: JSON.stringify({ id, op, uri, value, strict: strict || undefined }) }),
+        );
     } finally {
         doc.removeEventListener(MONACO_BRIDGE_RESPONSE, onResponse);
     }
@@ -97,34 +102,47 @@ export function findMonacoHost(root: ParentNode, isVisible: (el: HTMLElement) =>
     return null;
 }
 
+export interface MonacoSourceOptions {
+    /** Native editor container hidden while WYSIWYG is on; defaults to the wiki's `.we-ta-container`. */
+    container?: HTMLElement;
+    /** Resolve the model strictly by the host's `data-uri` (Repos → Files); see `MonacoBridgeRequest.strict`. */
+    strict?: boolean;
+}
+
 /**
  * Builds a source backed by the Monaco model of `host`. Returns null when the bridge cannot
  * resolve the model: the caller must then stay out of the way rather than fall back to the
  * partial `inputarea` text.
  */
-export function createMonacoSource(host: HTMLElement, doc: Document = document): WikiMarkdownSource | null {
+export function createMonacoSource(
+    host: HTMLElement,
+    doc: Document = document,
+    options: MonacoSourceOptions = {},
+): WikiMarkdownSource | null {
     const uri = host.getAttribute('data-uri') ?? '';
-    const probe = callMonacoBridge('probe', uri, undefined, doc);
+    const { strict } = options;
+    const probe = callMonacoBridge('probe', uri, undefined, doc, strict);
     if (!probe || !probe.ok) return null;
 
     return {
         kind: 'monaco',
-        container: containerOf(host),
+        container: options.container ?? containerOf(host),
         getValue: () => {
-            const res = callMonacoBridge('get', uri, undefined, doc);
+            const res = callMonacoBridge('get', uri, undefined, doc, strict);
             if (!res || !res.ok || typeof res.value !== 'string') {
                 throw new Error(`Monaco bridge could not read the page: ${res?.error ?? 'no answer'}`);
             }
             return res.value;
         },
         setValue: (markdown: string) => {
-            const res = callMonacoBridge('set', uri, markdown, doc);
+            const res = callMonacoBridge('set', uri, markdown, doc, strict);
             if (!res || !res.ok) {
                 console.error('Azure DevOps Wiki Editor: Monaco bridge could not write the page:', res?.error ?? 'no answer');
             }
         },
         afterShow: () => {
             // Monaco measured itself while hidden (0x0). ADO relayouts its editor on window resize.
+            // Dispatching an event never moves focus, so a keyboard toggle stays on the switch.
             window.dispatchEvent(new Event('resize'));
         },
     };

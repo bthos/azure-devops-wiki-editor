@@ -1,10 +1,19 @@
 // Azure DevOps Wiki Editor - Background Service Worker
 
+import { ADO_SURFACE_URL_RE, customDomainMatchPatterns } from './utils/page-context';
+
 /**
- * Matches any URL that contains `/_wiki/` on the built-in ADO hosts.
- * Used to decide whether SPA navigation warrants injecting the content script.
+ * Registers a persistent content script, or updates it in place when the id already exists.
+ * Domains saved by an older version are registered with `_wiki` patterns only; updating (rather
+ * than ignoring the duplicate-id error) is what gives them Repos → Files support too.
  */
-const WIKI_URL_RE = /\/\/(?:[^/]+\.)?(?:dev\.azure\.com|visualstudio\.com)\/.*\/_wiki\//i;
+async function registerOrUpdateContentScript(script: chrome.scripting.RegisteredContentScript): Promise<void> {
+    try {
+        await chrome.scripting.registerContentScripts([script]);
+    } catch {
+        await chrome.scripting.updateContentScripts([script]);
+    }
+}
 
 /**
  * Register content scripts for custom domains stored in chrome.storage
@@ -18,32 +27,31 @@ async function registerCustomDomainScripts(): Promise<void> {
             const scriptId = 'custom-' + domain.replace(/[^a-zA-Z0-9]/g, '_');
 
             try {
-                await chrome.scripting.registerContentScripts([{
+                await registerOrUpdateContentScript({
                     id: scriptId,
-                    matches: [`*://${domain}/*/_wiki/*`],
+                    matches: customDomainMatchPatterns(domain),
                     js: ['content.js'],
                     css: ['content.css', 'custom-styles.css'],
                     runAt: 'document_idle'
-                }]);
+                });
                 console.log(`Azure DevOps Wiki Editor: Registered script for ${domain}`);
             } catch (err) {
-                // Script might already be registered, ignore error
-                console.log(`Azure DevOps Wiki Editor: Script for ${domain} already registered or error:`, err);
+                console.log(`Azure DevOps Wiki Editor: Could not register script for ${domain}:`, err);
             }
 
             // Separate call: a batch fails as a whole when one id already exists, and domains saved
             // by an older version already have the content script registered.
             try {
-                await chrome.scripting.registerContentScripts([{
-                    // Reads the Monaco model for the "Modern Wiki editor" (see src/monaco-bridge.ts).
+                await registerOrUpdateContentScript({
+                    // Reads the Monaco model for the "Modern Wiki editor" and Repos → Files (see src/monaco-bridge.ts).
                     id: scriptId + '-monaco-bridge',
-                    matches: [`*://${domain}/*/_wiki/*`],
+                    matches: customDomainMatchPatterns(domain),
                     js: ['monaco-bridge.js'],
                     runAt: 'document_idle',
                     world: 'MAIN'
-                }]);
+                });
             } catch (err) {
-                console.log(`Azure DevOps Wiki Editor: Monaco bridge for ${domain} already registered or error:`, err);
+                console.log(`Azure DevOps Wiki Editor: Could not register Monaco bridge for ${domain}:`, err);
             }
         }
     } catch (error) {
@@ -53,7 +61,7 @@ async function registerCustomDomainScripts(): Promise<void> {
 
 /**
  * Idempotently inject the content script + CSS into a tab frame that arrived at
- * a wiki page via SPA navigation (History API / pushState) — no document reload
+ * a wiki or Repos → Files page via SPA navigation (History API / pushState) — no document reload
  * happens, so the declarative `content_scripts` entry is never triggered.
  *
  * Guard: if `window.__adoWikiEditorLoaded` is already `true` in the frame we
@@ -148,15 +156,15 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 });
 
 /**
- * Inject the content script when the SPA navigates to a wiki URL.
+ * Inject the content script when the SPA navigates to a wiki or Repos → Files URL.
  * `onHistoryStateUpdated` fires for every `pushState` / `replaceState` call,
- * including Azure DevOps in-app navigation, so we filter to wiki URLs on the
+ * including Azure DevOps in-app navigation, so we filter to wiki / `_git` URLs on the
  * two built-in ADO hosts only (custom domains use optional_host_permissions
  * and get the declarative injection via registerCustomDomainScripts).
  */
 chrome.webNavigation.onHistoryStateUpdated.addListener((details) => {
-    if (!WIKI_URL_RE.test(details.url)) {
-        return; // Not a wiki URL — nothing to do.
+    if (!ADO_SURFACE_URL_RE.test(details.url)) {
+        return; // Not a wiki or Files URL — nothing to do.
     }
 
     void injectContentScriptIfNeeded(details.tabId, details.frameId);
